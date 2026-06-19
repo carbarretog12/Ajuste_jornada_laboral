@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SLACOL - Optimización Operativa de Jornada Laboral</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f1f5f9; }
+        
+        /* Fondo tipo plano de ingeniería */
+        .grid-bg {
+            background-image: 
+                linear-gradient(to right, #e2e8f0 1px, transparent 1px),
+                linear-gradient(to bottom, #e2e8f0 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* Contenedor estático para coordenadas exactas */
+        .diagram-canvas {
+            position: relative;
+            width: 900px;
+            height: 650px;
+            margin: 0 auto;
+        }
+        
+        .connection-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .node {
+            position: absolute;
+            z-index: 10;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Custom Scrollbar for container */
+        .custom-scrollbar::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="p-2 md:p-8 flex flex-col items-center">
+
+    <div class="w-full max-w-[1020px] bg-white shadow-2xl border border-slate-200 overflow-hidden rounded-xl">
+        
+        <!-- CABECERA -->
+        <header class="bg-[#002855] text-white p-6 border-b-4 border-[#004b93] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div class="flex items-center gap-3">
+                <!-- LOGO INCRUSTADO -->
+                <div class="flex items-center gap-0.5">
+                    <img src="https://drive.google.com/thumbnail?id=1DNRqYboNzMLqwHnqaaTRGQzZi4xTe79E&sz=w500" alt="BCPGroup Logo" class="h-16 object-contain" onerror="this.src='https://placehold.co/150x60/002855/ffffff?text=BCPGroup'">
+                </div>
+                <div class="h-8 w-px bg-white/20 mx-2"></div>
+                <div class="flex flex-col">
+                    <h1 class="text-sm font-black uppercase tracking-widest text-blue-100">Ajuste de jornada laboral</h1>
+                    <span class="text-[10px] text-sky-300 font-mono tracking-wider">Escenarios actuales</span>
+                </div>
+            </div>
+            
+            <div class="flex flex-col items-end gap-1">
+                <span class="text-[9px] font-mono text-slate-300">IMPACTO OPERATIVO</span>
+                <div id="status-badge" class="inline-flex items-center gap-2 px-3 py-1 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded text-[9px] font-black uppercase tracking-widest">
+                    <div class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></div>
+                    Propuesta Consolidada (1 Día)
+                </div>
+            </div>
+        </header>
+
+        <!-- INTRODUCCIÓN GENERAL -->
+        <div class="bg-slate-50 border-b border-slate-200 px-6 py-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div class="max-w-2xl">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Propuesta conveniente desde área de aplicaciones</h2>
+                <p class="text-xs text-slate-600 leading-relaxed">
+                    La evidencia operativa demuestra que <strong>consolidar la reducción en un único bloque de viernes</strong> protege los flujos de ingeniería y soporte, evitando las micro-interrupciones del esquema fraccionado de tres días.
+                </p>
+            </div>
+            <!-- CONTROLES INTERACTIVOS RÁPIDOS -->
+            <div class="w-full md:w-auto shrink-0">
+                <span class="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5 text-left md:text-right">Seleccionar Enfoque:</span>
+                <div class="inline-flex rounded-lg p-0.5 bg-slate-200 border border-slate-300 w-full md:w-auto">
+                    <button onclick="switchScenario('consolidada')" id="btn-consolidada" class="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all bg-white text-[#002855] shadow-sm">
+                        Consolidada (1 Día)
+                    </button>
+                    <button onclick="switchScenario('fraccionada')" id="btn-fraccionada" class="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all text-slate-600 hover:text-slate-900">
+                        Fraccionada (3 Días)
+                    </button>
+                    <button onclick="switchScenario('base')" id="btn-base" class="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all text-slate-600 hover:text-slate-900">
+                        Horario Base
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- KPI SCORECARD (ACTUALIZA DINÁMICAMENTE) -->
+        <div class="grid grid-cols-2 md:grid-cols-4 border-b border-slate-200 bg-white">
+            <div class="p-4 border-r border-slate-100 flex flex-col justify-between">
+                <div>
+                    <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Tracción del Desarrollo</span>
+                    <div id="kpi-foco" class="text-lg font-black text-emerald-600 mt-1">100% Protegida</div>
+                </div>
+                <p id="kpi-foco-desc" class="text-[10px] text-slate-500 mt-1 leading-snug">Lunes a Jueves con jornada intacta para asegurar el diseño y código.</p>
+            </div>
+            <div class="p-4 border-r border-slate-100 flex flex-col justify-between">
+                <div>
+                    <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Soporte Campo (5:00 PM)</span>
+                    <div id="kpi-soporte" class="text-lg font-black text-emerald-600 mt-1">Garantizado</div>
+                </div>
+                <p id="kpi-soporte-desc" class="text-[10px] text-slate-500 mt-1 leading-snug">Se preserva la ventana de sincronización operativa clave de fin de tarde.</p>
+            </div>
+            <div class="p-4 border-r border-slate-100 flex flex-col justify-between">
+                <div>
+                    <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Ventana Auditores</span>
+                    <div id="kpi-auditoria" class="text-lg font-black text-emerald-600 mt-1">Alineación Total</div>
+                </div>
+                <p id="kpi-auditoria-desc" class="text-[10px] text-slate-500 mt-1 leading-snug">Ingreso anticipado a las 7:00 AM optimiza las liberaciones de la mañana.</p>
+            </div>
+            <div class="p-4 flex flex-col justify-between">
+                <div>
+                    <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Eficiencia de Tiempos</span>
+                    <div id="kpi-sincro" class="text-lg font-black text-emerald-600 mt-1">Rescate de Fugas</div>
+                </div>
+                <p id="kpi-sincro-desc" class="text-[10px] text-slate-500 mt-1 leading-snug">Absorbe el bloque ineficiente de la tarde y facilita un cierre ordenado.</p>
+            </div>
+        </div>
+
+        <!-- SECCIÓN PRINCIPAL: LIENZO Y DETALLES -->
+        <div class="w-full overflow-x-auto bg-slate-50 p-6 grid-bg border-b border-slate-200 custom-scrollbar">
+            
+            <div class="diagram-canvas bg-white/70 border border-slate-200 shadow-inner rounded-xl backdrop-blur-sm">
+                
+                <!-- CAPA SVG (LÍNEAS DE CONEXIÓN DINÁMICAS) -->
+                <svg class="connection-layer" id="svg-connections">
+                    <defs>
+                        <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                            <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981" />
+                        </marker>
+                        <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                            <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" />
+                        </marker>
+                        <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                            <path d="M 0 1 L 10 5 L 0 9 z" fill="#3b82f6" />
+                        </marker>
+                    </defs>
+                    <!-- Las líneas se inyectan dinámicamente con JS -->
+                </svg>
+
+                <!-- NODOS DE CAMPO -->
+                
+                <!-- BLOQUE MON-TUE -->
+                <div class="node top-[40px] left-[30px] w-[260px] bg-white rounded-lg border border-slate-300 shadow-md p-4" id="node-montue">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[10px] font-black text-slate-400 tracking-wider">LUNES A MARTES</span>
+                        <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-blue-800">Tracción Continua</span>
+                    </div>
+                    <div class="text-sm font-bold text-slate-800">8:00 AM - 6:00 PM</div>
+                    <div class="text-[10px] text-slate-500 font-medium mt-1">Estructura semanal intacta. Foco de ingeniería continuo y soporte ágil para proyectos.</div>
+                    <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[9px] font-bold">
+                        <span class="text-emerald-600">🛠️ Alta Productividad</span>
+                        <span class="text-slate-400">10 Horas</span>
+                    </div>
+                </div>
+
+                <!-- BLOQUE WEDNESDAY -->
+                <div class="node top-[40px] left-[320px] w-[260px] bg-white rounded-lg border border-slate-300 shadow-md p-4" id="node-wed">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[10px] font-black text-slate-400 tracking-wider">MIÉRCOLES</span>
+                        <span id="badge-wed" class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">100% Tracción</span>
+                    </div>
+                    <div id="time-wed" class="text-sm font-bold text-slate-800">8:00 AM - 6:00 PM</div>
+                    <div id="desc-wed" class="text-[10px] text-slate-500 font-medium mt-1">Permite el soporte de cierre técnico y la reunión de sincronización de las 5:00 PM.</div>
+                    <!-- Alerta si Fraccionado está activo -->
+                    <div id="alert-wed" class="hidden mt-2 p-1.5 bg-red-50 text-red-600 rounded text-[9px] font-bold border border-red-100 animate-pulse">
+                        ⚠️ Reducción: Salida 5:00 PM interrumpe la sincronización con automatización.
+                    </div>
+                    <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[9px] font-bold">
+                        <span id="label-wed-reunion" class="text-slate-600">Sync Automatización: 5:00 PM</span>
+                        <span id="hours-wed" class="text-slate-400">10 Horas</span>
+                    </div>
+                </div>
+
+                <!-- BLOQUE THURSDAY -->
+                <div class="node top-[250px] left-[320px] w-[260px] bg-white rounded-lg border border-slate-300 shadow-md p-4" id="node-thu">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[10px] font-black text-slate-400 tracking-wider">JUEVES</span>
+                        <span id="badge-thu" class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">100% Tracción</span>
+                    </div>
+                    <div id="time-thu" class="text-sm font-bold text-slate-800">8:00 AM - 6:00 PM</div>
+                    <div id="desc-thu" class="text-[10px] text-slate-500 font-medium mt-1">Cierre de despliegues semanales e ingeniería pre-liberación.</div>
+                    <!-- Alerta si Fraccionado está activo -->
+                    <div id="alert-thu" class="hidden mt-2 p-1.5 bg-red-50 text-red-600 rounded text-[9px] font-bold border border-red-100 animate-pulse">
+                        ⚠️ Reducción: Salida 5:00 PM corta el flujo de ingeniería de última hora.
+                    </div>
+                    <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[9px] font-bold">
+                        <span id="label-thu-reunion" class="text-slate-600">Preparación de Entrega</span>
+                        <span id="hours-thu" class="text-slate-400">10 Horas</span>
+                    </div>
+                </div>
+
+                <!-- BLOQUE FRIDAY (EJE CENTRAL DEL REDISEÑO) -->
+                <div class="node top-[100px] left-[610px] w-[260px] bg-white rounded-lg border-2 border-emerald-500 shadow-lg p-4" id="node-fri">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[10px] font-black text-emerald-600 tracking-wider">VIERNES</span>
+                        <span id="badge-fri" class="px-2 py-0.5 rounded text-[9px] font-black bg-emerald-500 text-white animate-bounce">Bloque Único</span>
+                    </div>
+                    <div id="time-fri" class="text-sm font-black text-[#002855]">7:00 AM - 2:00 PM</div>
+                    <div id="desc-fri" class="text-[10px] text-slate-600 font-semibold mt-1">Jornada optimizada. Concentración matutina alineada con disponibilidad de auditores.</div>
+                    
+                    <!-- Línea de tiempo interactiva del viernes -->
+                    <div class="mt-3 p-2 bg-slate-50 rounded border border-slate-200">
+                        <span class="text-[8px] font-bold text-slate-400 uppercase block mb-1">Cronograma del Viernes:</span>
+                        <div class="space-y-1 text-[9px] font-bold text-slate-700" id="cronograma-fri">
+                            <div class="flex justify-between border-b border-slate-100 pb-0.5">
+                                <span class="text-emerald-600">07:00 AM</span>
+                                <span>Ingreso Temprano</span>
+                            </div>
+                            <div class="flex justify-between border-b border-slate-100 pb-0.5">
+                                <span class="text-sky-600">08:00 - 12:00</span>
+                                <span>Liberación con Auditores</span>
+                            </div>
+                            <div class="flex justify-between border-b border-slate-100 pb-0.5">
+                                <span class="text-amber-600">12:00 PM</span>
+                                <span>Almuerzo Unificado</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-indigo-600">01:00 PM</span>
+                                <span>Retroalimentación Semanal</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[9px] font-bold">
+                        <span id="label-fri-reunion" class="text-emerald-700">Auditores Alineados</span>
+                        <span id="hours-fri" class="text-slate-400">7 Horas (Sin Costuras)</span>
+                    </div>
+                </div>
+
+                <!-- EXPLICACIÓN LOGÍSTICA DE PLANTA (ACTUALIZADO DINÁMICAMENTE CON JS) -->
+                <div class="absolute bottom-[30px] left-[30px] right-[30px] h-[120px] bg-slate-100/80 border border-slate-300 rounded-lg p-3 flex flex-col md:flex-row justify-between items-start md:items-center gap-3" id="panel-auditoria-banner">
+                    <div class="flex items-center gap-3">
+                        <div id="banner-icon-wrap" class="p-2 bg-sky-500/10 text-sky-700 rounded-lg">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                        </div>
+                        <div>
+                            <h4 id="banner-title" class="text-xs font-bold text-slate-800">Estrategia de Planta: Ventana de Auditores e Ineficiencia Post-Almuerzo</h4>
+                            <p id="banner-desc" class="text-[10px] text-slate-600 leading-relaxed max-w-xl">
+                                Los auditores finalizan su labor a las **12:00 PM**. En el esquema actual, la tarde del viernes experimenta baja eficiencia operativa porque el equipo de soporte debe concentrarse en labores de orden de área, cierres de permisos de trabajo y limpieza de fin de semana.
+                            </p>
+                        </div>
+                    </div>
+                    <div id="banner-badge-wrap" class="px-3 py-2 bg-emerald-500/10 text-emerald-700 rounded border border-emerald-500/20 text-center w-full md:w-auto shrink-0">
+                        <span id="banner-badge-title" class="block text-[8px] font-black uppercase tracking-wider">Ventaja Logística</span>
+                        <span id="banner-badge-val" class="text-xs font-black">7:00 AM - Cierre Limpio a la 1:00 PM</span>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- PANEL COMPARATIVO INTERACTIVO DE HORARIOS -->
+        <div class="p-6 md:p-8 bg-white border-b border-slate-200">
+            <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest mb-4">Matriz de Jornada (Comparativa de Escenarios de Reducción Legal)</h3>
+            
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-slate-400 uppercase tracking-wider text-[9px] font-bold">
+                            <th class="py-3 px-4">Día de la Semana</th>
+                            <th class="py-3 px-4">Horario Base (Pre-ley)</th>
+                            <th class="py-3 px-4">Alternativa Fraccionada (3 Días)</th>
+                            <th class="py-3 px-4 bg-emerald-50/40 text-emerald-800">Propuesta Consolidada (1 Día)</th>
+                            <th class="py-3 px-4 text-center">Evaluación de Continuidad</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 font-medium">
+                        <!-- LUNES A MARTES -->
+                        <tr class="hover:bg-slate-50 transition-colors" id="row-lunes-martes">
+                            <td class="py-3 px-4 font-bold text-slate-700">Lunes a Martes</td>
+                            <td class="py-3 px-4 text-slate-500">8:00 a.m. - 6:00 p.m.</td>
+                            <td class="py-3 px-4 text-slate-500">8:00 a.m. - 6:00 p.m.</td>
+                            <td class="py-3 px-4 bg-emerald-50/20 font-bold text-emerald-700">8:00 a.m. - 6:00 p.m.</td>
+                            <td class="py-3 px-4 text-center">
+                                <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600">Foco Intacto (L-M)</span>
+                            </td>
+                        </tr>
+                        <!-- MIÉRCOLES -->
+                        <tr class="hover:bg-slate-50 transition-colors" id="row-miercoles">
+                            <td class="py-3 px-4 font-bold text-slate-700">Miércoles</td>
+                            <td class="py-3 px-4 text-slate-500">8:00 a.m. - 6:00 p.m.</td>
+                            <td class="py-3 px-4 text-rose-600 font-bold">
+                                8:00 a.m. - 5:00 p.m. 
+                                <span class="block text-[8px] font-medium text-rose-500">(Interrumpe cierre y soporte a campo)</span>
+                            </td>
+                            <td class="py-3 px-4 bg-emerald-50/20 font-bold text-emerald-700">8:00 a.m. - 6:00 p.m.</td>
+                            <td class="py-3 px-4 text-center" id="impact-miercoles">
+                                <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">Protegido</span>
+                            </td>
+                        </tr>
+                        <!-- JUEVES -->
+                        <tr class="hover:bg-slate-50 transition-colors" id="row-jueves">
+                            <td class="py-3 px-4 font-bold text-slate-700">Jueves</td>
+                            <td class="py-3 px-4 text-slate-500">8:00 a.m. - 6:00 p.m.</td>
+                            <td class="py-3 px-4 text-rose-600 font-bold">
+                                8:00 a.m. - 5:00 p.m.
+                                <span class="block text-[8px] font-medium text-rose-500">(Pérdida de foco e ingeniería de cierre)</span>
+                            </td>
+                            <td class="py-3 px-4 bg-emerald-50/20 font-bold text-emerald-700">8:00 a.m. - 6:00 p.m.</td>
+                            <td class="py-3 px-4 text-center" id="impact-jueves">
+                                <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">Protegido</span>
+                            </td>
+                        </tr>
+                        <!-- VIERNES -->
+                        <tr class="hover:bg-slate-50 transition-colors" id="row-viernes">
+                            <td class="py-3 px-4 font-bold text-slate-700">Viernes</td>
+                            <td class="py-3 px-4 text-slate-500">8:00 a.m. - 5:00 p.m.</td>
+                            <td class="py-3 px-4 text-slate-500">8:00 a.m. - 5:00 p.m.</td>
+                            <td class="py-3 px-4 bg-emerald-100 font-black text-emerald-800">
+                                7:00 a.m. - 2:00 p.m.
+                                <span class="block text-[8px] font-black text-emerald-600">(Bloque Continuo Concentrado)</span>
+                            </td>
+                            <td class="py-3 px-4 text-center" id="impact-viernes">
+                                <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500 text-white">Óptima Productividad</span>
+                            </td>
+                        </tr>
+                        <!-- DETAIL ROW -->
+                        <tr class="bg-slate-50/50">
+                            <td class="py-3 px-4 font-bold text-slate-600 text-[9px] uppercase tracking-wider">Detalle del Viernes</td>
+                            <td class="py-3 px-4 text-slate-500">Almuerzo disperso 1h</td>
+                            <td class="py-3 px-4 text-slate-500">Almuerzo disperso 1h</td>
+                            <td class="py-3 px-4 font-black text-emerald-700 bg-emerald-50">
+                                12:00 m. Almuerzo / 1:00 p.m. Retro & Cierre
+                            </td>
+                            <td class="py-3 px-4 text-center font-bold text-slate-600">
+                                Unificación de Procesos / Sincronía
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- LEYENDA TÉCNICA -->
+        <div class="bg-slate-50 px-8 py-5 border-t border-slate-200 flex flex-wrap justify-center gap-8 md:gap-16">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-1.5 bg-[#10b981] rounded-full shadow-sm"></div>
+                <span class="text-[10px] font-black text-slate-600 uppercase tracking-widest">Bloques Continuos Protegidos</span>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-1.5 bg-[#3b82f6] rounded-full shadow-sm"></div>
+                <span class="text-[10px] font-black text-slate-600 uppercase tracking-widest">Sincronía Regular de Campo</span>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-1.5 bg-[#ef4444] rounded-full shadow-sm"></div>
+                <span class="text-[10px] font-black text-slate-600 uppercase tracking-widest">Interrupción en Periodos Clave</span>
+            </div>
+        </div>
+
+        <!-- PANELES DE ARGUMENTACIÓN TÉCNICA (ENFOQUE ESTRATÉGICO) -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-px bg-slate-200">
+            
+            <!-- PANEL 1: EL IMPACTO DEL FRACCIONAMIENTO -->
+            <div class="bg-white p-6 md:p-8">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="p-2 bg-amber-100 text-amber-700 rounded-lg">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    </div>
+                    <h3 class="text-xs font-black text-[#002855] uppercase tracking-widest">1. El Problema de Fraccionar la Jornada en 3 Días</h3>
+                </div>
+                
+                <p class="text-xs text-slate-600 mb-4 leading-relaxed">
+                    Distribuir las dos horas de reducción legal en recortes parciales los miércoles, jueves y viernes al final de la tarde afecta negativamente los momentos más cargados y logísticos de la semana:
+                </p>
+
+                <ul class="space-y-3">
+                    <li class="flex items-start gap-3">
+                        <div class="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0"></div>
+                        <div class="text-[11px] text-slate-700 leading-normal">
+                            <strong class="text-slate-900 block">Micro-interrupciones en Soporte Crítico:</strong>
+                            Las tardes se utilizan para documentar desarrollos y coordinar soportes. Las reuniones de sincronización con Automatización Campo y Operaciones ocurren los martes y miércoles a las **5:00 p.m.** para alinearse con los turnos de campo. Un recorte diario interrumpe este canal técnico.
+                        </div>
+                    </li>
+                    <li class="flex items-start gap-3">
+                        <div class="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0"></div>
+                        <div class="text-[11px] text-slate-700 leading-normal">
+                            <strong class="text-slate-900 block">Convierte dos días de la semana en pseudo-viernes</strong>
+                            Reducir horas en la mitad de la semana lleva a tener días menos aprovechables de cara al ritmo del proyecto general.
+                        </div>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- PANEL 2: LA SOLUCIÓN DE CONSOLIDAR EN 1 DÍA -->
+            <div class="bg-[#f8fafc] p-6 md:p-8">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="p-2 bg-emerald-100 text-emerald-600 rounded-lg">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    </div>
+                    <h3 class="text-xs font-black text-[#002855] uppercase tracking-widest">2. Los Pilares del Bloque Único (Consolidado)</h3>
+                </div>
+
+                <p class="text-xs text-slate-600 mb-4 leading-relaxed">
+                    Consolidar la reducción de horas del marco legal el viernes por la tarde en un único bloque continuo (de 7:00 a.m. a 2:00 p.m.) ofrece ventajas estratégicas superiores:
+                </p>
+
+                <ul class="space-y-3">
+                    <li class="flex items-start gap-3">
+                        <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0"></div>
+                        <div class="text-[11px] text-slate-700 leading-normal">
+                            <strong class="text-slate-900 block">Eficiencia de Lunes a Jueves:</strong>
+                            Mantener el horario estable (8:00 a.m. - 6:00 p.m.) preserva intacto el bloque donde se realiza el grueso del desarrollo, diseño y el alto volumen de liberaciones técnicas, evitando cortes tempranos repetitivos.
+                        </div>
+                    </li>
+                    <li class="flex items-start gap-3">
+                        <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0"></div>
+                        <div class="text-[11px] text-slate-700 leading-normal">
+                            <strong class="text-slate-900 block">Sincronización con Auditores y Rescate de Fugas:</strong>
+                            Adelantar el ingreso del viernes a las 7:00 a.m. permite aprovechar la disponibilidad limitada de los auditores de liberación física (quienes solo atienden hasta el mediodía). Además, el equipo se retira antes de la franja ineficiente post-almuerzo de aseo y cierres logísticos de planta.
+                        </div>
+                    </li>
+                    <li class="flex items-start gap-3">
+                        <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0"></div>
+                        <div class="text-[11px] text-slate-700 leading-normal">
+                            <strong class="text-slate-900 block">Alineación del Equipo (Retro/Check-out):</strong>
+                            Almorzar unificadamente a las 12:00 m. y usar la franja de 1:00 p.m. a 2:00 p.m. para una reunión formal de cierre permite consolidar pendientes, revisar fallas reportadas de campo y planificar la siguiente semana con absoluta claridad.
+                        </div>
+                    </li>
+                </ul>
+            </div>
+
+        </div>
+
+        <!-- ACCIONES RÁPIDAS PARA PRESENTACIÓN -->
+        <div class="bg-slate-50 px-8 py-6 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div class="text-left w-full sm:w-auto">
+                <span class="text-[9px] font-black text-[#002855] opacity-60 uppercase tracking-widest block">Exportar información de la propuesta</span>
+                <p class="text-xs text-slate-600">Copiar detalles de la propuesta.</p>
+            </div>
+            <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+                <button onclick="copyToClipboard('summary')" class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold tracking-wide transition-colors active:scale-95 shadow-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
+                    Copiar Resumen Operativo
+                </button>
+                <button onclick="copyToClipboard('table')" class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#004b93] hover:bg-[#003b75] text-white rounded-lg text-xs font-bold tracking-wide transition-colors active:scale-95 shadow-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                    Copiar Matriz de Horarios
+                </button>
+            </div>
+        </div>
+
+        <!-- NOTIFICACIÓN TEMPORAL -->
+        <div id="toast-notification" class="fixed bottom-6 right-6 z-50 bg-[#002855] text-white px-4 py-3 rounded-lg shadow-2xl flex items-center gap-3 border border-slate-700 opacity-0 transition-all duration-300 pointer-events-none transform translate-y-2">
+            <span class="text-xs font-bold" id="toast-text">¡Contenido copiado exitosamente al portapapeles!</span>
+        </div>
+
+        <!-- FOOTER -->
+        <footer class="bg-[#f8fafc] border-t border-slate-200 p-6 flex flex-col md:flex-row justify-between items-center gap-4 text-[10px] font-black text-[#002855] opacity-60 uppercase tracking-widest text-center">
+            <span>SLACOL S.A.S - BCPGroup / Área de Diseño y Desarrollo de Aplicaciones</span>
+            <span>Estudio de Viabilidad Técnica - Elaborado por: Carlos Barreto</span>
+        </footer>
+
+    </div>
+
+    <!-- CONTROLADORES JAVASCRIPT DE LA TOPOLOGÍA INTERACTIVA -->
+    <script>
+        // Definición de escenarios de la propuesta adaptada a la nueva legislación
+        const SCENARIOS = {
+            consolidada: {
+                badgeText: "Propuesta Consolidada (Recomendado - 1 Día)",
+                badgeClass: "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30",
+                kpiFoco: "100% Protegida",
+                kpiFocoClass: "text-emerald-600",
+                kpiFocoDesc: "Lunes a Jueves con jornada intacta (10h/día) para asegurar el grueso de la ingeniería.",
+                kpiSoporte: "Garantizado",
+                kpiSoporteClass: "text-emerald-600",
+                kpiSoporteDesc: "Soporte de campo activo de L-J sin cortes a las 5:00 PM, protegiendo reuniones de sync.",
+                kpiAuditoria: "Alineación Total",
+                kpiAuditoriaClass: "text-emerald-600",
+                kpiAuditoriaDesc: "El viernes inicia a las 7:00 AM, optimizando la ventana de auditores antes de mediodía.",
+                kpiSincro: "Rescate de Fugas",
+                kpiSincroClass: "text-emerald-600",
+                kpiSincroDesc: "Retroalimentación técnica unificada y salida a las 2:00 PM para evitar tiempos muertos.",
+                wed: {
+                    badge: "Estable",
+                    badgeClass: "bg-emerald-100 text-emerald-800",
+                    time: "8:00 AM - 6:00 PM",
+                    desc: "Soporte y cierre de actividades técnicas continuo con ingeniería y automatización.",
+                    hours: "10 Horas",
+                    showAlert: false
+                },
+                thu: {
+                    badge: "Estable",
+                    badgeClass: "bg-emerald-100 text-emerald-800",
+                    time: "8:00 AM - 6:00 PM",
+                    desc: "Cierre de despliegues estables y control de calidad pre-liberación.",
+                    hours: "10 Horas",
+                    showAlert: false
+                },
+                fri: {
+                    badge: "Bloque Único",
+                    badgeClass: "bg-emerald-500 text-white animate-bounce",
+                    time: "7:00 AM - 2:00 PM",
+                    desc: "Máxima tracción matutina. Aprovecha el 100% de la ventana de auditores hasta el mediodía.",
+                    hours: "7 Horas (Continuo)",
+                    cronograma: `
+                        <div class="flex justify-between border-b border-slate-100 pb-0.5">
+                            <span class="text-emerald-600">07:00 AM</span>
+                            <span>Ingreso Adelantado</span>
+                        </div>
+                        <div class="flex justify-between border-b border-slate-100 pb-0.5">
+                            <span class="text-sky-600">08:00 - 12:00</span>
+                            <span>Ventana de Auditores</span>
+                        </div>
+                        <div class="flex justify-between border-b border-slate-100 pb-0.5">
+                            <span class="text-amber-600">12:00 PM</span>
+                            <span>Almuerzo Unificado</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-indigo-600">01:00 PM</span>
+                            <span>Retroalimentación Semanal</span>
+                        </div>
+                    `
+                },
+                connections: [
+                    { d: "M 180 140 L 320 140", stroke: "#10b981", marker: "arrow-green" }, // Mon/Tue to Wed
+                    { d: "M 450 210 L 450 250", stroke: "#10b981", marker: "arrow-green" }, // Wed to Thu
+                    { d: "M 580 140 L 610 140", stroke: "#10b981", marker: "arrow-green" }, // Wed to Fri
+                    { d: "M 580 350 L 610 260", stroke: "#10b981", marker: "arrow-green" }  // Thu to Fri
+                ],
+                banner: {
+                    title: "Estrategia de Planta: Ventana de Auditores e Ineficiencia Post-Almuerzo",
+                    desc: "Los auditores finalizan su labor a las <strong>12:00 PM</strong>. Consolidar la reducción el viernes e ingresar a las <strong>7:00 AM</strong> aprovecha al 100% la ventana de liberación física y permite un retiro temprano a las 2:00 PM (Cierre/Check-out), omitiendo la franja ineficiente de aseo de planta.",
+                    badgeTitle: "Ventaja Logística",
+                    badgeValue: "7:00 AM - Cierre Limpio a la 1:00 PM",
+                    badgeClass: "px-3 py-2 bg-emerald-500/10 text-emerald-700 rounded border border-emerald-500/20 text-center w-full md:w-auto shrink-0 font-bold",
+                    iconBg: "p-2 bg-emerald-500/10 text-emerald-700 rounded-lg",
+                    iconSvg: `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>`
+                }
+            },
+            fraccionada: {
+                badgeText: "Propuesta Fraccionada (3 Días)",
+                badgeClass: "bg-amber-500/20 text-amber-600 border border-amber-500/30",
+                kpiFoco: "Tracción Reducida",
+                kpiFocoClass: "text-amber-600",
+                kpiFocoDesc: "Micro-interrupciones los miércoles/jueves fragmentan la entrega fluida de ingeniería.",
+                kpiSoporte: "Cortes Críticos",
+                kpiSoporteClass: "text-rose-600",
+                kpiSoporteDesc: "Soporte de campo se interrumpe a las 5:00 PM en días clave de alta sincronización técnica.",
+                kpiAuditoria: "Desalineada (Viernes)",
+                kpiAuditoriaClass: "text-amber-600",
+                kpiAuditoriaDesc: "Ingreso ordinario a las 8:00 AM reduce a solo 4 horas la ventana previa al corte de auditores.",
+                kpiSincro: "Fugas de Tarde",
+                kpiSincroClass: "text-rose-600",
+                kpiSincroDesc: "Viernes tarde de baja eficiencia operativa (limpieza y cierre físico de planta).",
+                wed: {
+                    badge: "⚠️ Fraccionado",
+                    badgeClass: "bg-amber-100 text-amber-800 border border-amber-200",
+                    time: "8:00 AM - 5:00 PM",
+                    desc: "Salida anticipada cancela la ventana de sincronización operativa de campo a las 5:00 PM.",
+                    hours: "9 Horas (Corte Tarde)",
+                    showAlert: true
+                },
+                thu: {
+                    badge: "⚠️ Fraccionado",
+                    badgeClass: "bg-amber-100 text-amber-800 border border-amber-200",
+                    time: "8:00 AM - 5:00 PM",
+                    desc: "La tracción técnica de despliegue se ve interrumpida por un cierre diario prematuro.",
+                    hours: "9 Horas (Corte Tarde)",
+                    showAlert: true
+                },
+                fri: {
+                    badge: "Fin de Semana Estándar",
+                    badgeClass: "bg-slate-200 text-slate-700",
+                    time: "8:00 AM - 5:00 PM",
+                    desc: "Mantiene la franja ineficiente post-almuerzo de aseo de áreas de producción y cierre de permisos.",
+                    hours: "8 Horas + Almuerzo",
+                    cronograma: `
+                        <div class="flex justify-between border-b border-slate-100 pb-0.5 text-slate-400">
+                            <span>08:00 AM</span>
+                            <span>Ingreso Ordinario</span>
+                        </div>
+                        <div class="flex justify-between border-b border-slate-100 pb-0.5 text-slate-400">
+                            <span>12:00 PM - 02:00 PM</span>
+                            <span>Almuerzo flexible disperso</span>
+                        </div>
+                        <div class="flex justify-between text-rose-500 font-bold">
+                            <span>02:00 - 05:00 PM</span>
+                            <span>Baja tracción operativa (Planta en aseo)</span>
+                        </div>
+                    `
+                },
+                connections: [
+                    { d: "M 180 140 L 320 140", stroke: "#ef4444", marker: "arrow-red" }, // Broken pathway
+                    { d: "M 450 210 L 450 250", stroke: "#ef4444", marker: "arrow-red" }, 
+                    { d: "M 580 140 L 610 180", stroke: "#ef4444", marker: "arrow-red" },
+                    { d: "M 580 350 L 610 230", stroke: "#ef4444", marker: "arrow-red" }
+                ],
+                banner: {
+                    title: "Impacto de la Fraccionada: Pérdida de Ventana Crítica y Tiempos Muertos",
+                    desc: "Al ingresar los viernes a las <strong>8:00 AM</strong>, la franja de liberación útil pre-cierre (12:00 PM) es de apenas 4 horas. Además, la tarde del viernes (2:00 PM a 5:00 PM) continúa expuesta a la baja eficiencia típica debido a las labores físicas de aseo y cierres de planta.",
+                    badgeTitle: "Riesgo Logístico",
+                    badgeValue: "Menor tiempo con auditores y fugas de tarde",
+                    badgeClass: "px-3 py-2 bg-amber-500/10 text-amber-700 rounded border border-amber-500/20 text-center w-full md:w-auto shrink-0 font-bold",
+                    iconBg: "p-2 bg-amber-500/10 text-amber-700 rounded-lg",
+                    iconSvg: `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>`
+                }
+            },
+            base: {
+                badgeText: "Horario de Referencia (Pre-ley)",
+                badgeClass: "bg-blue-500/20 text-blue-500 border border-blue-500/30",
+                kpiFoco: "Foco Histórico",
+                kpiFocoClass: "text-blue-600",
+                kpiFocoDesc: "Jornada ordinaria habitual de 10 horas de lunes a jueves sin reducción legal.",
+                kpiSoporte: "Estable (L-J)",
+                kpiSoporteClass: "text-blue-600",
+                kpiSoporteDesc: "Ventanas de soporte técnico estables de fin de tarde los martes y miércoles.",
+                kpiAuditoria: "Comprometida",
+                kpiAuditoriaClass: "text-amber-500",
+                kpiAuditoriaDesc: "Viernes con ingreso estándar a las 8:00 AM que presiona la mañana pre-auditoría.",
+                kpiSincro: "Histórico",
+                kpiSincroClass: "text-amber-500",
+                kpiSincroDesc: "Almuerzo disperso sin espacio formalizado para retroalimentación técnica.",
+                wed: {
+                    badge: "Base",
+                    badgeClass: "bg-blue-100 text-blue-800",
+                    time: "8:00 AM - 6:00 PM",
+                    desc: "Estructura base ordinaria sin afectaciones de horario.",
+                    hours: "10 Horas",
+                    showAlert: false
+                },
+                thu: {
+                    badge: "Base",
+                    badgeClass: "bg-blue-100 text-blue-800",
+                    time: "8:00 AM - 6:00 PM",
+                    desc: "Estructura base ordinaria sin afectaciones de horario.",
+                    hours: "10 Horas",
+                    showAlert: false
+                },
+                fri: {
+                    badge: "Base Ordinaria",
+                    badgeClass: "bg-blue-100 text-blue-800",
+                    time: "8:00 AM - 5:00 PM",
+                    desc: "La tarde del viernes carga la ineficiencia post-almuerzo por cierres de planta física.",
+                    hours: "8 Horas + Almuerzo",
+                    cronograma: `
+                        <div class="flex justify-between border-b border-slate-100 pb-0.5 text-slate-500">
+                            <span>08:00 AM</span>
+                            <span>Ingreso Regular</span>
+                        </div>
+                        <div class="flex justify-between border-b border-slate-100 pb-0.5 text-slate-500">
+                            <span>12:00 PM - 02:00 PM</span>
+                            <span>Almuerzo estándar</span>
+                        </div>
+                        <div class="flex justify-between text-slate-400">
+                            <span>02:00 PM - 05:00 PM</span>
+                            <span>Fugas operacionales e ineficiencias</span>
+                        </div>
+                    `
+                },
+                connections: [
+                    { d: "M 180 140 L 320 140", stroke: "#3b82f6", marker: "arrow-blue" },
+                    { d: "M 450 210 L 450 250", stroke: "#3b82f6", marker: "arrow-blue" },
+                    { d: "M 580 140 L 610 180", stroke: "#3b82f6", marker: "arrow-blue" },
+                    { d: "M 580 350 L 610 230", stroke: "#3b82f6", marker: "arrow-blue" }
+                ],
+                banner: {
+                    title: "Línea Base: Esquema Tradicional de Operación",
+                    desc: "Horario histórico previo a la legislación vigente de reducción de jornada. Los viernes de 8:00 AM a 5:00 PM presentan un cuello de botella de entregas físicas por la mañana pre-auditoría (hasta las 12:00 m) y desaprovechamiento de recursos técnico-operativos post-almuerzo por cierres logísticos.",
+                    badgeTitle: "Esquema Base",
+                    badgeValue: "Operación Tradicional",
+                    badgeClass: "px-3 py-2 bg-blue-500/10 text-blue-700 rounded border border-blue-500/20 text-center w-full md:w-auto shrink-0 font-bold",
+                    iconBg: "p-2 bg-blue-500/10 text-blue-700 rounded-lg",
+                    iconSvg: `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`
+                }
+            }
+        };
+
+        // Cambiar dinámicamente de escenario
+        function switchScenario(scenarioKey) {
+            const data = SCENARIOS[scenarioKey];
+            if (!data) return;
+
+            // Actualizar botones de escenario
+            const keys = ['consolidada', 'fraccionada', 'base'];
+            keys.forEach(k => {
+                const btn = document.getElementById(`btn-${k}`);
+                if (k === scenarioKey) {
+                    btn.className = "px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all bg-white text-[#002855] shadow-sm";
+                } else {
+                    btn.className = "px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all text-slate-600 hover:text-slate-900";
+                }
+            });
+
+            // Actualizar Cabecera y Badge de Estado
+            const badge = document.getElementById('status-badge');
+            badge.innerText = data.badgeText;
+            badge.className = `inline-flex items-center gap-2 px-3 py-1 rounded text-[9px] font-black uppercase tracking-widest ${data.badgeClass}`;
+
+            // Actualizar KPI Scorecard
+            const kpiFoco = document.getElementById('kpi-foco');
+            kpiFoco.innerText = data.kpiFoco;
+            kpiFoco.className = `text-lg font-black mt-1 ${data.kpiFocoClass}`;
+            document.getElementById('kpi-foco-desc').innerText = data.kpiFocoDesc;
+
+            const kpiSoporte = document.getElementById('kpi-soporte');
+            kpiSoporte.innerText = data.kpiSoporte;
+            kpiSoporte.className = `text-lg font-black mt-1 ${data.kpiSoporteClass}`;
+            document.getElementById('kpi-soporte-desc').innerText = data.kpiSoporteDesc;
+
+            const kpiAuditoria = document.getElementById('kpi-auditoria');
+            kpiAuditoria.innerText = data.kpiAuditoria;
+            kpiAuditoria.className = `text-lg font-black mt-1 ${data.kpiAuditoriaClass}`;
+            document.getElementById('kpi-auditoria-desc').innerText = data.kpiAuditoriaDesc;
+
+            const kpiSincro = document.getElementById('kpi-sincro');
+            kpiSincro.innerText = data.kpiSincro;
+            kpiSincro.className = `text-lg font-black mt-1 ${data.kpiSincroClass}`;
+            document.getElementById('kpi-sincro-desc').innerText = data.kpiSincroDesc;
+
+            // Actualizar Nodos de Campo del Lienzo
+            // Miércoles
+            const badgeWed = document.getElementById('badge-wed');
+            badgeWed.innerText = data.wed.badge;
+            badgeWed.className = `px-2 py-0.5 rounded text-[9px] font-bold ${data.wed.badgeClass}`;
+            document.getElementById('time-wed').innerText = data.wed.time;
+            document.getElementById('desc-wed').innerText = data.wed.desc;
+            document.getElementById('hours-wed').innerText = data.wed.hours;
+            
+            const alertWed = document.getElementById('alert-wed');
+            if (data.wed.showAlert) {
+                alertWed.classList.remove('hidden');
+                document.getElementById('node-wed').classList.add('border-red-500', 'border-2');
+                document.getElementById('node-wed').classList.remove('border-slate-300');
+                document.getElementById('label-wed-reunion').className = "text-red-600 line-through decoration-2";
+            } else {
+                alertWed.classList.add('hidden');
+                document.getElementById('node-wed').classList.remove('border-red-500', 'border-2');
+                document.getElementById('node-wed').classList.add('border-slate-300');
+                document.getElementById('label-wed-reunion').className = "text-slate-600";
+            }
+
+            // Jueves
+            const badgeThu = document.getElementById('badge-thu');
+            badgeThu.innerText = data.thu.badge;
+            badgeThu.className = `px-2 py-0.5 rounded text-[9px] font-bold ${data.thu.badgeClass}`;
+            document.getElementById('time-thu').innerText = data.thu.time;
+            document.getElementById('desc-thu').innerText = data.thu.desc;
+            document.getElementById('hours-thu').innerText = data.thu.hours;
+
+            const alertThu = document.getElementById('alert-thu');
+            if (data.thu.showAlert) {
+                alertThu.classList.remove('hidden');
+                document.getElementById('node-thu').classList.add('border-red-500', 'border-2');
+                document.getElementById('node-thu').classList.remove('border-slate-300');
+                document.getElementById('label-thu-reunion').className = "text-red-600 line-through decoration-2";
+            } else {
+                alertThu.classList.add('hidden');
+                document.getElementById('node-thu').classList.remove('border-red-500', 'border-2');
+                document.getElementById('node-thu').classList.add('border-slate-300');
+                document.getElementById('label-thu-reunion').className = "text-slate-600";
+            }
+
+            // Viernes
+            const nodeFri = document.getElementById('node-fri');
+            const badgeFri = document.getElementById('badge-fri');
+            badgeFri.innerText = data.fri.badge;
+            badgeFri.className = `px-2 py-0.5 rounded text-[9px] font-bold ${data.fri.badgeClass}`;
+            document.getElementById('time-fri').innerText = data.fri.time;
+            document.getElementById('desc-fri').innerText = data.fri.desc;
+            document.getElementById('hours-fri').innerText = data.fri.hours;
+            document.getElementById('cronograma-fri').innerHTML = data.fri.cronograma;
+
+            if (scenarioKey === 'consolidada') {
+                nodeFri.className = "node top-[100px] left-[610px] w-[260px] bg-white rounded-lg border-2 border-emerald-500 shadow-lg p-4";
+                document.getElementById('label-fri-reunion').className = "text-emerald-700 font-bold";
+                document.getElementById('label-fri-reunion').innerText = "Retro & Cierre Activo";
+            } else if (scenarioKey === 'fraccionada') {
+                nodeFri.className = "node top-[100px] left-[610px] w-[260px] bg-white rounded-lg border border-slate-300 shadow-md p-4 opacity-80";
+                document.getElementById('label-fri-reunion').className = "text-slate-500 font-normal";
+                document.getElementById('label-fri-reunion').innerText = "Fin de Semana Estándar";
+            } else {
+                nodeFri.className = "node top-[100px] left-[610px] w-[260px] bg-white rounded-lg border border-slate-300 shadow-md p-4";
+                document.getElementById('label-fri-reunion').className = "text-slate-500 font-normal";
+                document.getElementById('label-fri-reunion').innerText = "Cierre Ordinario";
+            }
+
+            // Actualizar dinámicamente el banner inferior de la explicación de planta
+            document.getElementById('banner-title').innerText = data.banner.title;
+            document.getElementById('banner-desc').innerHTML = data.banner.desc;
+            document.getElementById('banner-badge-title').innerText = data.banner.badgeTitle;
+            document.getElementById('banner-badge-val').innerText = data.banner.badgeValue;
+            document.getElementById('banner-badge-wrap').className = data.banner.badgeClass;
+            document.getElementById('banner-icon-wrap').className = data.banner.iconBg;
+            document.getElementById('banner-icon-wrap').innerHTML = data.banner.iconSvg;
+
+            // Actualizar líneas SVG
+            drawConnections(data.connections);
+
+            // Actualizar filas de la tabla comparativa
+            updateTableHighlight(scenarioKey);
+        }
+
+        // Función para renderizar las líneas del diagrama de forma limpia
+        function drawConnections(connections) {
+            const svg = document.getElementById('svg-connections');
+            // Mantener solo <defs> y remover elementos de líneas anteriores
+            const paths = svg.querySelectorAll('path');
+            paths.forEach(p => p.remove());
+
+            connections.forEach(conn => {
+                const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                path.setAttribute("d", conn.d);
+                path.setAttribute("stroke", conn.stroke);
+                path.setAttribute("stroke-width", "2.5");
+                path.setAttribute("fill", "none");
+                path.setAttribute("marker-end", `url(#${conn.marker})`);
+                
+                // Si es Fraccionado, las líneas de advertencia son discontinuas
+                if (conn.marker === 'arrow-red') {
+                    path.setAttribute("stroke-dasharray", "6 4");
+                }
+                
+                svg.appendChild(path);
+            });
+        }
+
+        // Destacar las filas y el impacto de la tabla comparativa
+        function updateTableHighlight(scenarioKey) {
+            const rowWed = document.getElementById('row-miercoles');
+            const rowThu = document.getElementById('row-jueves');
+            const rowFri = document.getElementById('row-viernes');
+
+            const impWed = document.getElementById('impact-miercoles');
+            const impThu = document.getElementById('impact-jueves');
+            const impFri = document.getElementById('impact-viernes');
+
+            if (scenarioKey === 'consolidada') {
+                rowWed.className = "bg-emerald-50/10 hover:bg-emerald-50/20 transition-colors";
+                rowThu.className = "bg-emerald-50/10 hover:bg-emerald-50/20 transition-colors";
+                rowFri.className = "bg-emerald-100 font-bold transition-colors";
+
+                impWed.innerHTML = '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500 text-white">ÓPTIMO (10h)</span>';
+                impThu.innerHTML = '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500 text-white">ÓPTIMO (10h)</span>';
+                impFri.innerHTML = '<span class="px-2 py-0.5 rounded text-[9px] font-black bg-emerald-500 text-white">ALINEACIÓN CON AUDITORES</span>';
+            } else if (scenarioKey === 'fraccionada') {
+                rowWed.className = "bg-amber-50 hover:bg-amber-100/50 transition-colors";
+                rowThu.className = "bg-amber-50 hover:bg-amber-100/50 transition-colors";
+                rowFri.className = "hover:bg-slate-50 transition-colors";
+
+                impWed.innerHTML = '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-600 text-white">CORTE TEMPRANO (5:00 PM)</span>';
+                impThu.innerHTML = '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-600 text-white">CORTE TEMPRANO (5:00 PM)</span>';
+                impFri.innerHTML = '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500 text-white">BLOQUE INEFICIENTE DE LA TARDE</span>';
+            } else {
+                rowWed.className = "hover:bg-slate-50 transition-colors";
+                rowThu.className = "hover:bg-slate-50 transition-colors";
+                rowFri.className = "hover:bg-slate-50 transition-colors";
+
+                impWed.innerHTML = '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-blue-800">Referencia Ordinaria</span>';
+                impThu.innerHTML = '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-blue-800">Referencia Ordinaria</span>';
+                impFri.innerHTML = '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500 text-white">Fugas operativas por la tarde</span>';
+            }
+        }
+
+        // Portapapeles seguro
+        function copyToClipboard(type) {
+            let textToCopy = "";
+            let message = "";
+
+            if (type === 'summary') {
+                textToCopy = `OPCIÓN DE RESTRUCTURACIÓN HORARIA DE JORNADA (SLACOL - BCPGroup)\n\n` +
+                    `1. POR QUÉ CONSOLIDAR LA REDUCCIÓN DE JORNADA EN 1 SOLO DÍA (VIERNES) ES SUPERIOR OPERACIONALMENTE:\n` +
+                    `   • Lunes a Jueves sin interrupciones: Mantener el horario actual (8:00 a.m. - 6:00 p.m.) protege el bloque donde se realiza el grueso del desarrollo, diseño y liberaciones.\n` +
+                    `   • Evita la fragmentación a las 5:00 p.m.: El recorte diario los miércoles y jueves a las 5:00 p.m. corta la ventana clave de soporte a Automatización Campo y Operaciones que ocurre a esa hora.\n` +
+                    `   • Rescate del viernes ineficiente: La tarde del viernes presenta baja eficiencia por labores físicas de fin de semana (aseo de áreas, cierres de permisos). Reducir este bloque posterior al almuerzo evita tiempos muertos.\n` +
+                    `   • Sincronización con Auditores: Adelantar el ingreso del viernes a las 7:00 a.m. maximiza la disponibilidad de los auditores de liberación física, quienes solo laboran hasta el mediodía.\n` +
+                    `   • Alineación y Check-out: El bloque permite el almuerzo unificado a las 12:00 m. y destina la franja de 1:00 p.m. a 2:00 p.m. para reuniones de retroalimentación semanal y planificación organizada del lunes.`;
+                message = "¡Resumen operativo copiado exitosamente para compartir!";
+            } else if (type === 'table') {
+                textToCopy = `ESTRUCTURA DE HORARIOS PROPUESTA (SLACOL)\n\n` +
+                    `• Lunes a Martes: 8:00 a.m. - 6:00 p.m. (100% Tracción - Ingeniería intacta)\n` +
+                    `• Miércoles:      8:00 a.m. - 6:00 p.m. (100% Tracción - Soporte Sync activo a las 5:00 p.m.)\n` +
+                    `• Jueves:         8:00 a.m. - 6:00 p.m. (100% Tracción - Preparación y despliegue)\n` +
+                    `• Viernes:        7:00 a.m. - 2:00 p.m. (Bloque Único - Sincronía con Auditores)\n\n` +
+                    `• Detalle Viernes: 12:00 m. Almuerzo / 1:00 p.m. Retroalimentación & Planificación`;
+                message = "¡Tabla de horarios copiada exitosamente!";
+            }
+
+            // Fallback de copiado
+            const tempTextArea = document.createElement("textarea");
+            tempTextArea.value = textToCopy;
+            tempTextArea.style.position = "fixed";
+            tempTextArea.style.top = "0";
+            tempTextArea.style.left = "0";
+            tempTextArea.style.opacity = "0";
+            document.body.appendChild(tempTextArea);
+            tempTextArea.focus();
+            tempTextArea.select();
+
+            try {
+                const successful = document.execCommand('copy');
+                if (successful) {
+                    showToast(message);
+                } else {
+                    console.error("No se pudo copiar.");
+                }
+            } catch (err) {
+                console.error("Error al copiar: ", err);
+            }
+
+            document.body.removeChild(tempTextArea);
+        }
+
+        // Mostrar notificación tipo Toast
+        function showToast(message) {
+            const toast = document.getElementById('toast-notification');
+            const toastText = document.getElementById('toast-text');
+            toastText.innerText = message;
+            
+            toast.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-2');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', 'pointer-events-none', 'translate-y-2');
+            }, 3500);
+        }
+
+        // Inicializar por defecto en el Bloque Único (Consolidado)
+        window.onload = function() {
+            switchScenario('consolidada');
+        };
+    </script>
+
+</body>
+</html>
